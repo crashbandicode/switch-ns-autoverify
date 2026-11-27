@@ -13,6 +13,51 @@ but only when **ns itself** says the result is not a data-corruption result.
 - Rollout and test: [`docs/ROLLOUT.md`](docs/ROLLOUT.md). The executable job is
   `ssbu-switch-remote-work/card-jobs/nsav2-p0-probe-cf2390e6/STEPS.md`.
 
+## Current release
+
+switch-ns-autoverify v0.2.2 · 2026-11-18. For Switch owners seeing a corrupt-data prompt after Smash closes unexpectedly.
+
+### What you need
+
+| Thing | Upstream | Our fork | What the fork changes |
+| --- | --- | --- | --- |
+| Switch firmware | [23.5.0](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22525) | — | — |
+| Atmosphère | [1.12.2](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Patched Atmosphère](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Releases resources when a plugin fails to load. |
+| Super Smash Bros. Ultimate | 13.0.5 | — | — |
+
+### Install
+
+1. Power off the Switch. Open [the v0.2.2 downloads](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/releases/tag/v0.2.2).
+2. Copy `exefs.nsp` to `sd:/atmosphere/contents/4200000000004156/exefs.nsp`, replacing the previous file.
+3. Copy `toolbox.json` to `sd:/atmosphere/contents/4200000000004156/toolbox.json`, replacing the previous file.
+4. For automatic startup, create the empty file `sd:/atmosphere/contents/4200000000004156/flags/boot2.flag`. Boot into Atmosphère.
+
+Keep `manifest.json` and `SHA256SUMS.txt` on your computer for file verification.
+
+**Update** Replace both module files. Keep your configuration and existing autostart choice.
+
+**Uninstall** Power off, remove `sd:/atmosphere/contents/4200000000004156/` and reboot.
+
+### What changed
+
+| Feature | Change |
+| --- | --- |
+| [Non-corruption results](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.2/docs/ROLLOUT.md) | Clears the saved error when the system confirms that the data is intact. |
+| [Repeated errors](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.2/README.md) | Allows one retry for specific read errors after a verified clean session. |
+
+### Tested on
+
+| Feature | Hardware | Eden |
+| --- | --- | --- |
+| Non-corruption results | yes | no |
+| Repeated errors | no | no |
+
+“No” means the release records do not confirm that feature on that platform.
+
+### Known limits
+
+The retry covers errors 2002-4071 through 2002-4079. A repeat before another verified clean session keeps the system check. The retry decision was tested on a computer. [Details](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.2/docs/ROLLOUT.md).
+
 ## Sysmodule behaviour
 
 - **When it checks.** After any process exit it re-checks every 1 s for 20 s; otherwise at start-up, on an ns record
