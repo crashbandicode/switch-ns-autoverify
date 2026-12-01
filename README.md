@@ -1,4 +1,4 @@
-# ns-autoverify (0.2.2: fast clear) + nsav-probe (0.4.0)
+# ns-autoverify (0.2.3: fast clear) + nsav-probe (0.4.0)
 
 When **Super Smash Bros. Ultimate** (`01006A800016E000`) terminates abnormally, ns records a terminate result and
 qlaunch shows "Corrupted data has been detected. Please run a check for corrupt data." at the next launch. A manual
@@ -80,17 +80,20 @@ The retry covers errors 2002-4071 through 2002-4079. A repeat before another ver
     - missing or garbled → `unarmed-keep` (fail closed).
   - The next launch re-reads the same data, so real corruption fails again and reaches the dialog.
   - **The epoch is re-armed only on positive evidence**, never by a timer or a reboot:
-    - `clean-session`: an SSBU process start and exit with no pgl crash event, no flagged state seen during it or in
-      the 20 s after the exit, and 2100 = 2101 = 0 at the end of that window;
+    - `clean-session`: an SSBU session with no pgl crash event, no flagged state seen during it or in the 20 s after
+      the exit, and 2100 = 2101 = 0 at the end of that window. Sessions are found by polling the running
+      application on every wake (0.2.3). pm sends no Started event for a normal application launch, so 0.2.2, which
+      waited for one, never saw a session on hardware and never re-armed. A session ends only when pm reports its
+      process not found, and a judged session is never tracked again;
     - `external-clear`: a flagged state the module saw went to 0 without its own clear (the system Check passing, a
       redownload, or probe Y).
   - A fresh install has no `strike` file. The first clean SSBU session arms it.
-  - **Hardware status:** host-tested only. No real 4075 has recurred with 0.2.2 installed; every decision is logged
-    for when one does.
+  - **Hardware status:** with 0.2.2, a real 4075 was fast-cleared once. A later one on 2026-12-01 was kept
+    (`strike-keep`), because no session was ever seen to re-arm the epoch. The 0.2.3 session tracking is host-tested.
 - **Wake-ups:** pgl process events, ns `ApplicationRecordUpdateSystemEvent` (a failed launch has no process exit; at
   most one wake per second), and a 10 s poll.
 - **Optional manual action:** a `verify-now` file runs the official `RequestVerifyApplication` once. That is the
-  only time the 2 MiB buffer is used.
+  only time the 2 MiB buffer is used. It is cancelled when an application starts (polled each 5 s slice since 0.2.3).
 - **Fail-safe:**
   - no `fatalThrow`/`diagAbort`; SD first; any init error or firmware other than 23.x → exit;
   - a stale `busy` marker → auto `disabled`; a `disabled` file is honoured at start and every wake;
@@ -118,7 +121,7 @@ validates the `IsDataCorruptedResult` request layout. Log: `sd:/atmosphere/logs/
 ```
 make            # stage1 tree (exefs.nsp + toolbox.json, no boot2.flag) + probe NRO     (needs DEVKITPRO)
 make stage2     # flags/boot2.flag only
-make test       # host tests of source/policy.c (132 checks)
+make test       # host tests of source/policy.c (150 checks)
 make check-host # type-check all C against libnx headers with host clang
 tools/build_yoga.ps1 -Rev <commit> -Out <dir>   # ledger-booked build on the Yoga (devkitA64 GCC 16.1.0, libnx 4.12.0)
 ```

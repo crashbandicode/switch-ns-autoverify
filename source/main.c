@@ -9,7 +9,8 @@
  * once per verified epoch (`strike` file "armed" -> "used 0x..." written before the clear). The next launch re-reads
  * the same data, so a real corruption fails again and is kept for the system Check. The epoch is re-armed only on
  * positive evidence: a clean SSBU session (start, exit without a crash event, no flag seen, 2100 = 2101 = 0 at the
- * end of the post-exit window) or an external clear of a flagged state (the system Check passing).
+ * end of the post-exit window) or an external clear of a flagged state (the system Check passing). 0.2.3 finds
+ * sessions by polling the running application: pm sends no Started event for a normal launch.
  *
  * Optional manual action: `verify-now` runs the official RequestVerifyApplication (as HOME "Check") once.
  *
@@ -38,7 +39,7 @@
 #define av_pglObserverEventInfo pglEventObserverGetProcessEventInfo
 #endif
 
-#define AV_VERSION "0.2.2"
+#define AV_VERSION "0.2.3"
 
 #define CFG_DIR    "sdmc:/config/ns-autoverify"
 #define LOG_DIR    "sdmc:/atmosphere/logs"
@@ -77,6 +78,8 @@ static Event g_ns_event; /* ns ApplicationRecordUpdateSystemEvent (autoclear) */
 static u64 g_sess_pid;
 static bool g_sess_crashed, g_sess_flag_seen;
 static u64 g_sess_exit_ms; /* 0 = still running */
+static u64 g_last_crash_pid; /* the application of the last crash event; it can come before the first poll */
+static u64 g_judged_pid;     /* the last session already judged; never tracked again */
 
 static u64 now_ms(void) {
     return armTicksToNs(armGetSystemTick()) / 1000000ULL;
@@ -222,14 +225,43 @@ static void session_start(u64 pid) {
         logf_("session pid=%llu superseded before its judgement; no epoch evidence", (unsigned long long)g_sess_pid);
     }
     g_sess_pid = pid;
-    g_sess_crashed = false;
+    g_sess_crashed = pid == g_last_crash_pid;
     g_sess_flag_seen = false;
     g_sess_exit_ms = 0;
     u32 v = 0;
     char st[32];
     strike_text(read_strike(&v), v, st, sizeof(st));
-    logf_("session start pid=%llu id=%016llx strike=%s", (unsigned long long)pid,
-          (unsigned long long)AV_SSBU_PROGRAM_ID, st);
+    logf_("session start pid=%llu id=%016llx strike=%s crashed=%d", (unsigned long long)pid,
+          (unsigned long long)AV_SSBU_PROGRAM_ID, st, g_sess_crashed);
+}
+
+/* Poll-based session tracking (av_session_step): pm never sends a Started event for a normal application launch. */
+static void track_session(u64 *fast_until) {
+    u64 app_pid = 0;
+    if (R_FAILED(pmdmntGetApplicationProcessId(&app_pid))) {
+        app_pid = 0;
+    }
+    u64 program_id = 0;
+    const bool app_is_ssbu = app_pid != 0 && R_SUCCEEDED(pmdmntGetProgramId(&program_id, app_pid)) &&
+                             program_id == AV_SSBU_PROGRAM_ID;
+    bool sess_alive = false;
+    if (g_sess_pid != 0 && g_sess_exit_ms == 0 && app_pid != g_sess_pid) {
+        u64 sess_program = 0;
+        sess_alive = !av_process_gone(pmdmntGetProgramId(&sess_program, g_sess_pid));
+    }
+    switch (av_session_step(g_sess_pid, g_sess_exit_ms != 0, g_judged_pid, app_pid, app_is_ssbu, sess_alive)) {
+        case AV_SESS_START:
+            session_start(app_pid);
+            break;
+        case AV_SESS_EXIT:
+            g_sess_exit_ms = now_ms() | 1;
+            *fast_until = now_ms() + AV_FAST_WINDOW_MS; /* ns/am record the result shortly after the exit */
+            logf_("session exit pid=%llu crashed=%d flag_seen=%d (polled)", (unsigned long long)g_sess_pid,
+                  g_sess_crashed, g_sess_flag_seen);
+            break;
+        case AV_SESS_KEEP:
+            break;
+    }
 }
 
 /* End of the post-exit window: a clean SSBU session is positive evidence that its launch path read back intact. */
@@ -241,6 +273,7 @@ static void judge_session(void) {
     const bool clean = av_session_clean(g_sess_crashed, g_sess_flag_seen, read_ok, av_clear_key(term, raw));
     logf_("session end pid=%llu crashed=%d flag_seen=%d read_ok=%d term=0x%x raw=0x%x clean=%d",
           (unsigned long long)g_sess_pid, g_sess_crashed, g_sess_flag_seen, read_ok, term, raw, clean);
+    g_judged_pid = g_sess_pid;
     g_sess_pid = 0;
     g_sess_exit_ms = 0;
     if (clean) {
@@ -270,7 +303,8 @@ static void drain_pgl(bool *exited, bool *started) {
                 *started = true;
             }
             u64 program_id = 0;
-            if (R_SUCCEEDED(pmdmntGetProgramId(&program_id, info.process_id)) && program_id == AV_SSBU_PROGRAM_ID) {
+            if (info.process_id != g_sess_pid && R_SUCCEEDED(pmdmntGetProgramId(&program_id, info.process_id)) &&
+                program_id == AV_SSBU_PROGRAM_ID) {
                 session_start(info.process_id);
             }
         } else if (info.event == PmProcessEvent_Crash) {
@@ -279,6 +313,7 @@ static void drain_pgl(bool *exited, bool *started) {
             }
             u64 app_pid = 0;
             if (R_SUCCEEDED(pmdmntGetApplicationProcessId(&app_pid)) && app_pid == info.process_id) {
+                g_last_crash_pid = info.process_id;
                 u64 program_id = 0;
                 pmdmntGetProgramId(&program_id, info.process_id);
                 logf_("event crash application pid=%llu id=%016llx", (unsigned long long)info.process_id,
@@ -452,15 +487,10 @@ static void run_verify(u64 id) {
                 done = true;
                 break;
             }
+            bool started = false;
             if (R_SUCCEEDED(wr) && idx == 1) {
-                bool exited = false, started = false;
+                bool exited = false;
                 drain_pgl(&exited, &started);
-                if (started && !cancelled && !timed_out) {
-                    logf_("verify: an application started; cancelling");
-                    nsProgressAsyncResultCancel(&a);
-                    cancelled = true;
-                    cancel_at = t;
-                }
             } else if (R_FAILED(wr) && wr != KERNELRESULT(TimedOut)) {
                 logf_("verify: wait failed rc=0x%x; cancelling", wr);
                 if (!cancelled && !timed_out) {
@@ -469,6 +499,14 @@ static void run_verify(u64 id) {
                     cancel_at = t;
                 }
                 svcSleepThread((u64)AV_VERIFY_SLICE_MS * 1000000ULL);
+            }
+            /* pm sends no Started event for a normal launch, so a running application is also polled each slice
+             * (the verify only begins while none runs). */
+            if ((started || query_app_running()) && !cancelled && !timed_out) {
+                logf_("verify: an application started; cancelling");
+                nsProgressAsyncResultCancel(&a);
+                cancelled = true;
+                cancel_at = t;
             }
             if (!cancelled && !timed_out && t - start > AV_VERIFY_MAX_MS) {
                 nsProgressAsyncResultCancel(&a);
@@ -674,6 +712,7 @@ int main(int argc, char **argv) {
             break;
         }
 
+        track_session(&fast_until);
         evaluate_clear(AV_SSBU_PROGRAM_ID);
         if (g_sess_exit_ms != 0 && now_ms() - g_sess_exit_ms >= AV_FAST_WINDOW_MS) {
             judge_session();

@@ -131,6 +131,20 @@ bool av_external_clear(uint64_t prev_key, uint64_t key, bool cleared_by_us) {
     return prev_key != 0 && key == 0 && !cleared_by_us;
 }
 
+av_sess_step_t av_session_step(uint64_t sess_pid, bool sess_exited, uint64_t judged_pid, uint64_t app_pid,
+                               bool app_is_ssbu, bool sess_alive) {
+    const bool new_ssbu = app_pid != 0 && app_is_ssbu && app_pid != sess_pid && app_pid != judged_pid;
+    if (sess_pid == 0 || sess_exited) {
+        return new_ssbu ? AV_SESS_START : AV_SESS_KEEP;
+    }
+    /* A live session ends only when its own process is gone; a failed query alone never ends it. */
+    return app_pid != sess_pid && !sess_alive ? AV_SESS_EXIT : AV_SESS_KEEP;
+}
+
+bool av_process_gone(uint32_t get_program_id_rc) {
+    return get_program_id_rc == AV_PM_RESULT_PROCESS_NOT_FOUND;
+}
+
 av_clear_t av_clear_gate(const av_clear_in_t *in, uint64_t program_id) {
     if (!av_title_allowed(program_id) || in->clears_done >= AV_MAX_CLEARS_PER_RUN) {
         return AV_CLR_REFUSE;

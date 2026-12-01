@@ -74,6 +74,25 @@ bool av_session_clean(bool crashed, bool flag_seen, bool read_ok, uint64_t key_a
 /* A flagged state went to 0 without our own clear: the system Check passed (or a redownload, or probe Y). */
 bool av_external_clear(uint64_t prev_key, uint64_t key, bool cleared_by_us);
 
+/* Session tracking by polling. pm sends a Started process event only for a process launched with SignalOnStart while
+ * debugging is allowed (Atmosphere pm_process_manager.cpp), which a normal application launch never has. Hardware
+ * 2026-12-01: no "session start" line in ten boots, so no clean session ever re-armed the epoch and the strike stayed
+ * "used". On every wake the module therefore reads the running application's pid (0 when none or the query failed),
+ * whether it is SSBU, and, for a tracked session that is no longer the application, whether its process still exists. */
+typedef enum {
+    AV_SESS_KEEP = 0, /* nothing changes */
+    AV_SESS_START,    /* track app_pid (an exited session still waiting for its judgement is superseded) */
+    AV_SESS_EXIT,     /* the tracked session's process is gone: start its post-exit window */
+} av_sess_step_t;
+/* `judged_pid` is the last session already judged: it is never tracked again. */
+av_sess_step_t av_session_step(uint64_t sess_pid, bool sess_exited, uint64_t judged_pid, uint64_t app_pid,
+                               bool app_is_ssbu, bool sess_alive);
+
+/* pm's ResultProcessNotFound (module 15, description 1; Atmosphere pm_results.hpp). Only this result proves a tracked
+ * process is gone: any other failure of pmdmntGetProgramId leaves the session running. */
+#define AV_PM_RESULT_PROCESS_NOT_FOUND 0x20Fu
+bool av_process_gone(uint32_t get_program_id_rc);
+
 /* Everything the clear decision needs, read from ns just before deciding. *_ok = the IPC succeeded. */
 typedef struct {
     bool observe_only;

@@ -281,6 +281,33 @@ static void test_epoch_evidence(void) {
     CHECK(!av_external_clear(k, k, false)); /* still flagged */
 }
 
+static void test_session_tracking(void) {
+    const uint64_t P = 0x51, Q = 0x77;
+    /* Hardware 2026-12-01: no Started event ever arrives; a running SSBU seen by a poll starts the session. */
+    CHECK(av_session_step(0, false, 0, P, true, false) == AV_SESS_START);
+    CHECK(av_session_step(0, false, 0, P, false, false) == AV_SESS_KEEP); /* another application */
+    CHECK(av_session_step(0, false, 0, 0, false, false) == AV_SESS_KEEP); /* nothing running, or the query failed */
+    /* A tracked, running session. */
+    CHECK(av_session_step(P, false, 0, P, true, true) == AV_SESS_KEEP);
+    CHECK(av_session_step(P, false, 0, 0, false, false) == AV_SESS_EXIT); /* its process is gone */
+    CHECK(av_session_step(P, false, 0, 0, false, true) == AV_SESS_KEEP);  /* the query failed but the process exists */
+    CHECK(av_session_step(P, false, 0, Q, true, false) == AV_SESS_EXIT);  /* relaunched: the old one ends first */
+    CHECK(av_session_step(P, false, 0, Q, true, true) == AV_SESS_KEEP);   /* never two live sessions */
+    /* An exited session waiting for its judgement. */
+    CHECK(av_session_step(P, true, 0, 0, false, false) == AV_SESS_KEEP);
+    CHECK(av_session_step(P, true, 0, P, true, false) == AV_SESS_KEEP);  /* the same pid never restarts */
+    CHECK(av_session_step(P, true, 0, Q, true, false) == AV_SESS_START); /* a new launch supersedes it */
+    CHECK(av_session_step(P, true, 0, Q, false, false) == AV_SESS_KEEP); /* another application */
+    /* A judged session is never tracked again (review 2026-12-01: a wrong exit + judgement must not restart it). */
+    CHECK(av_session_step(0, false, P, P, true, false) == AV_SESS_KEEP);
+    CHECK(av_session_step(0, false, P, Q, true, false) == AV_SESS_START);
+    /* Only pm's ProcessNotFound proves a tracked process is gone. */
+    CHECK(av_process_gone(AV_PM_RESULT_PROCESS_NOT_FOUND));
+    CHECK(!av_process_gone(0));
+    CHECK(!av_process_gone(0xF601u)); /* an IPC failure (sm/kernel) is not "gone" */
+    CHECK(!av_process_gone(0x40Fu));  /* another pm result */
+}
+
 static void test_verdict(void) {
     CHECK(av_verdict(true, 0, 0, false, false) == AV_V_PASS);
     CHECK(av_verdict(true, 0x1234, 0, false, false) == AV_V_FAIL);
@@ -321,6 +348,7 @@ int main(void) {
     test_fast_gate();
     test_strike_file();
     test_epoch_evidence();
+    test_session_tracking();
     test_verdict();
     test_trigger_parse();
     test_misc();
