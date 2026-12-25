@@ -6,7 +6,7 @@ check then takes about 8 minutes and finds nothing. This Atmosphère sysmodule c
 but only when **ns itself** says the result is not a data-corruption result.
 
 - Program ID `4200000000004156` ("AV").
-- Tested on: Super Smash Bros. Ultimate 13.0.5 · Switch firmware 23.5.0 · Atmosphère 1.12.2
+- Tested on: Super Smash Bros. Ultimate 13.0.5 · Switch firmware 23.6.0 · Atmosphère 1.12.3
 - Operator decision 2026-11-17: no 8-minute verify ("skip the 8 minutes because nothing actually happened"). The
   earlier auto-verify design (0.1.x) is superseded.
 - Design and root cause: `smash-training-lobby/artifacts/switch-corrupt-dialog/DESIGN.md` §3B.
@@ -15,19 +15,19 @@ but only when **ns itself** says the result is not a data-corruption result.
 
 ## Current release
 
-switch-ns-autoverify v0.2.2 · 2026-11-18. For Switch owners seeing a corrupt-data prompt after Smash closes unexpectedly.
+switch-ns-autoverify v0.2.4 · 2026-12-25. For Switch owners seeing a corrupt-data prompt after Smash closes unexpectedly, and the fix for new cartridges not showing on HOME.
 
 ### What you need
 
 | Thing | Upstream | Our fork | What the fork changes |
 | --- | --- | --- | --- |
-| Switch firmware | [23.5.0](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22525) | — | — |
-| Atmosphère | [1.12.2](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Patched Atmosphère](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Releases resources when a plugin fails to load. |
+| Switch firmware | [23.6.0](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22525) | — | — |
+| Atmosphère | [1.12.3](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Patched Atmosphère](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Releases resources when a plugin fails to load. |
 | Super Smash Bros. Ultimate | 13.0.5 | — | — |
 
 ### Install
 
-1. Power off the Switch. Open [the v0.2.2 downloads](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/releases/tag/v0.2.2).
+1. Power off the Switch. Open [the v0.2.4 downloads](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/releases/tag/v0.2.4).
 2. Copy `exefs.nsp` to `sd:/atmosphere/contents/4200000000004156/exefs.nsp`, replacing the previous file.
 3. Copy `toolbox.json` to `sd:/atmosphere/contents/4200000000004156/toolbox.json`, replacing the previous file.
 4. For automatic startup, create the empty file `sd:/atmosphere/contents/4200000000004156/flags/boot2.flag`. Boot into Atmosphère.
@@ -42,21 +42,22 @@ Keep `manifest.json` and `SHA256SUMS.txt` on your computer for file verification
 
 | Feature | Change |
 | --- | --- |
-| [Non-corruption results](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.2/docs/ROLLOUT.md) | Clears the saved error when the system confirms that the data is intact. |
-| [Repeated errors](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.2/README.md) | Allows one retry for specific read errors after a verified clean session. |
+| [New cartridges on HOME](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.4/README.md) | No longer waits on the system event that HOME also needs. A cartridge the console has not loaded before now appears on HOME without a reboot. |
+| [Wake-ups](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.4/README.md) | Checks once per second. A launch that fails without a process exit is caught with the same worst-case delay as before. |
 
 ### Tested on
 
 | Feature | Hardware | Eden |
 | --- | --- | --- |
-| Non-corruption results | yes | no |
-| Repeated errors | no | no |
+| New cartridges on HOME | yes | no |
+| Wake-ups | yes | no |
+| Smash sessions (from v0.2.3) | no | no |
 
-“No” means the release records do not confirm that feature on that platform.
+“No” means the release records do not confirm that feature on that platform. The cartridge check ran on firmware 23.6.0 with Atmosphère 1.12.3. The clearing behaviour from v0.2.2 is unchanged and was not re-tested in this release.
 
 ### Known limits
 
-The retry covers errors 2002-4071 through 2002-4079. A repeat before another verified clean session keeps the system check. The retry decision was tested on a computer. [Details](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.2/docs/ROLLOUT.md).
+The retry covers errors 2002-4071 through 2002-4079. A repeat before another verified clean session keeps the system check. The retry decision was tested on a computer. [Details](https://git.syntaxbyexample.com/intpa/switch-ns-autoverify/src/tag/v0.2.4/docs/ROLLOUT.md).
 
 ## Sysmodule behaviour
 
