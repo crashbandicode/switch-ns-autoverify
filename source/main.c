@@ -12,6 +12,10 @@
  * end of the post-exit window) or an external clear of a flagged state (the system Check passing). 0.2.3 finds
  * sessions by polling the running application: pm sends no Started event for a normal launch.
  *
+ * 0.2.4 stops waiting on ns's ApplicationRecordUpdateSystemEvent. libnx loads it autoclear; waiting on it consumed
+ * the signal qlaunch needs, so a cartridge not seen before did not appear on HOME until a reboot. Wake-ups are the
+ * pgl process events and the poll only.
+ *
  * Optional manual action: `verify-now` runs the official RequestVerifyApplication (as HOME "Check") once.
  *
  * Fail-safe rules: no fatalThrow / diagAbort; any init error or firmware other than 23.x -> log and exit; a stale
@@ -39,7 +43,7 @@
 #define av_pglObserverEventInfo pglEventObserverGetProcessEventInfo
 #endif
 
-#define AV_VERSION "0.2.3"
+#define AV_VERSION "0.2.4"
 
 #define CFG_DIR    "sdmc:/config/ns-autoverify"
 #define LOG_DIR    "sdmc:/atmosphere/logs"
@@ -69,10 +73,9 @@ void __appInit(void) {}
 void __appExit(void) {}
 
 static bool g_sd;
-static bool g_sm, g_pmdmnt, g_pgl, g_ns, g_observer, g_ns_event_ok;
+static bool g_sm, g_pmdmnt, g_pgl, g_ns, g_observer;
 static PglEventObserver g_obs;
 static Event g_pgl_event;
-static Event g_ns_event; /* ns ApplicationRecordUpdateSystemEvent (autoclear) */
 
 /* The SSBU session being watched as epoch evidence (pid 0 = none). */
 static u64 g_sess_pid;
@@ -600,12 +603,9 @@ static bool init_services(void) {
         return false;
     }
     g_ns = true;
-    /* Optional: a failed launch has no process exit, so the record-update event is the prompt wake-up. */
-    if (R_SUCCEEDED(rc = nsGetApplicationRecordUpdateSystemEvent(&g_ns_event))) {
-        g_ns_event_ok = true;
-    } else {
-        logf_("init: ns record-update event rc=0x%x; polling every %u ms only", rc, AV_POLL_MS);
-    }
+    /* Deliberately no ns ApplicationRecordUpdateSystemEvent: libnx loads it autoclear, and waiting on it consumed the
+     * signal qlaunch needs to show a cartridge it has not seen before (it appeared only after a reboot). A failed
+     * launch has no process exit, so it is caught by the AV_POLL_MS poll instead. */
     if (R_FAILED(rc = av_pglGetObserver(&g_obs))) {
         logf_("init: pgl observer rc=0x%x", rc);
         return false;
@@ -622,9 +622,6 @@ static void fini_services(void) {
     if (g_observer) {
         eventClose(&g_pgl_event);
         pglEventObserverClose(&g_obs);
-    }
-    if (g_ns_event_ok) {
-        eventClose(&g_ns_event);
     }
     if (g_ns) {
         nsExit();
@@ -697,7 +694,8 @@ int main(int argc, char **argv) {
     u32 sv0 = 0;
     char st0[32];
     strike_text(read_strike(&sv0), sv0, st0, sizeof(st0));
-    logf_("start: strike=%s ns_event=%d poll_ms=%u", st0, g_ns_event_ok, AV_POLL_MS);
+    /* ns_event=0 is kept so log readers that parse this line still match; 0.2.4 never subscribes to the event. */
+    logf_("start: strike=%s ns_event=0 poll_ms=%u", st0, AV_POLL_MS);
     status_("idle", "id=%016llx term=0x%x flags=0x%08x strike=%s", (unsigned long long)AV_SSBU_PROGRAM_ID, s0.term,
             R_SUCCEEDED(s0.view_rc) ? s0.view.flags : 0, st0);
 
@@ -751,18 +749,13 @@ int main(int argc, char **argv) {
         const u64 t = now_ms();
         const u64 wait_ms = t < fast_until ? AV_FAST_SLICE_MS : AV_POLL_MS;
         s32 idx = -1;
-        Result wr = g_ns_event_ok ? waitMulti(&idx, wait_ms * 1000000ULL, waiterForEvent(&g_pgl_event),
-                                              waiterForEvent(&g_ns_event))
-                                  : waitMulti(&idx, wait_ms * 1000000ULL, waiterForEvent(&g_pgl_event));
+        Result wr = waitMulti(&idx, wait_ms * 1000000ULL, waiterForEvent(&g_pgl_event));
         if (R_SUCCEEDED(wr) && idx == 0) {
             bool exited = false, started = false;
             drain_pgl(&exited, &started);
             if (exited) {
                 fast_until = now_ms() + AV_FAST_WINDOW_MS; /* ns/am record the result shortly after the exit */
             }
-        } else if (R_SUCCEEDED(wr) && idx == 1) {
-            /* An ns record changed: let ns finish the update; this also bounds ns wake-ups to one per second. */
-            svcSleepThread((u64)AV_FAST_SLICE_MS * 1000000ULL);
         } else if (R_FAILED(wr) && wr != KERNELRESULT(TimedOut)) {
             logf_("wait failed rc=0x%x; exiting", wr);
             break;

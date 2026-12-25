@@ -83,8 +83,13 @@ $(PT)/$(PROBE).nro: out/$(PROBE).elf out/$(PROBE).nacp
 	@mkdir -p $(dir $@)
 	$(TOOLS)/elf2nro out/$(PROBE).elf $@ --nacp=out/$(PROBE).nacp
 
+# Guard: the sysmodule must not subscribe to ns's ApplicationRecordUpdateSystemEvent. libnx loads it autoclear, and
+# waiting on it consumed the signal qlaunch needs, so a cartridge never seen before did not appear on HOME until a
+# reboot (hardware, 2026-12-25: disabling the module fixed it without a reboot). It polls instead.
 test:
 	@mkdir -p out
+	@if grep -n 'nsGetApplicationRecordUpdateSystemEvent' source/main.c; then \
+	  echo 'FAIL: source/main.c subscribes to the ns record-update event (hides new cartridges from HOME)'; exit 1; fi
 	cc -std=c11 -O1 -Wall -Wextra -Werror -Isource source/policy.c tests/test_policy.c -o out/test_policy
 	./out/test_policy
 

@@ -1,4 +1,4 @@
-# ns-autoverify (0.2.3: fast clear) + nsav-probe (0.4.0)
+# ns-autoverify (0.2.4: fast clear) + nsav-probe (0.4.0)
 
 When **Super Smash Bros. Ultimate** (`01006A800016E000`) terminates abnormally, ns records a terminate result and
 qlaunch shows "Corrupted data has been detected. Please run a check for corrupt data." at the next launch. A manual
@@ -60,8 +60,8 @@ The retry covers errors 2002-4071 through 2002-4079. A repeat before another ver
 
 ## Sysmodule behaviour
 
-- **When it checks.** After any process exit it re-checks every 1 s for 20 s; otherwise at start-up, on an ns record
-  update, and every 10 s. Each check is one cheap `ns` read of SSBU's `GetApplicationTerminateResult` (2100).
+- **When it checks.** At start-up and then every 1 s (0.2.4; it was 10 s plus an ns record-update wake-up that was
+  itself bounded to one per second). Each check is one cheap `ns` read of SSBU's `GetApplicationTerminateResult` (2100).
 - **If the result is non-zero and no application runs**, it reads:
   - `GetRawApplicationTerminateResult` (2101);
   - `IsDataCorruptedResult` (ns:ro getter → `IReadOnlyApplicationRecordInterface` cmd 2) for both values.
@@ -90,8 +90,11 @@ The retry covers errors 2002-4071 through 2002-4079. A repeat before another ver
   - A fresh install has no `strike` file. The first clean SSBU session arms it.
   - **Hardware status:** with 0.2.2, a real 4075 was fast-cleared once. A later one on 2026-12-01 was kept
     (`strike-keep`), because no session was ever seen to re-arm the epoch. The 0.2.3 session tracking is host-tested.
-- **Wake-ups:** pgl process events, ns `ApplicationRecordUpdateSystemEvent` (a failed launch has no process exit; at
-  most one wake per second), and a 10 s poll.
+- **Wake-ups:** pgl process events and a 1 s poll. A failed launch has no process exit, so the poll catches it, with
+  the same worst-case delay the event path had. Since 0.2.4 the module does **not** wait on ns
+  `ApplicationRecordUpdateSystemEvent`: libnx loads it autoclear, and waiting on it consumed the signal qlaunch needs,
+  so a cartridge never seen before did not appear on HOME until a reboot (hardware, 2026-12-25). `make test` fails
+  if `main.c` subscribes to it again.
 - **Optional manual action:** a `verify-now` file runs the official `RequestVerifyApplication` once. That is the
   only time the 2 MiB buffer is used. It is cancelled when an application starts (polled each 5 s slice since 0.2.3).
 - **Fail-safe:**

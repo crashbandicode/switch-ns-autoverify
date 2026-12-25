@@ -26,7 +26,7 @@
 
 #define AV_BOOT_DELAY_MS        10000u
 #define AV_BOOT_WINDOW_MS       60000u
-#define AV_POLL_MS              10000u  /* idle wake-up; no busy loop */
+#define AV_POLL_MS               1000u  /* idle wake-up; no busy loop. 1 s matches the old ns-event path, which was bounded to one wake per second, without sharing that event with qlaunch */
 #define AV_FAST_WINDOW_MS       20000u  /* after an application exit, re-check every second for this long */
 #define AV_FAST_SLICE_MS         1000u
 #define AV_VERIFY_SLICE_MS       5000u
